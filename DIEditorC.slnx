@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="DIEditorC/DIEditorC.csproj" />
+  <Project Path="FToolkit.BetterConsole/FToolkit.BetterConsole.csproj" />
+</Solution>
