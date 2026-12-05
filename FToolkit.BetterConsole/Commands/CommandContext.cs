@@ -9,13 +9,13 @@ public sealed class CommandContext<U>
     public IReadOnlyList<string> Args { get; }
     public string RawLine { get; }
     public U UserState { get; }
-    public CommandRegistry Registry { get; }
+    public CommandRegistry<U> Registry { get; }
 
     public CommandContext(
         IReadOnlyList<string> args,
         string rawLine,
         U userState,
-        CommandRegistry registry)
+        CommandRegistry<U> registry)
     {
         Args = args; RawLine = rawLine; UserState = userState; Registry = registry;
     }

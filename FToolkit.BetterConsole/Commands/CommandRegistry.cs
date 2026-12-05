@@ -60,7 +60,7 @@ public sealed class CommandRegistry<S>
         => _index.TryGetValue(name, out command!);
 
     /// <summary>返回 false 表示应退出主循环。</summary>
-    public bool Execute(IReadOnlyList<string> args, string rawLine, object? userState)
+    public bool Execute(IReadOnlyList<string> args, string rawLine, S userState)
     {
         if (args.Count == 0) return true;
 
@@ -73,7 +73,7 @@ public sealed class CommandRegistry<S>
         }
 
         var rest = args.Skip(1).ToList();
-        return command.Invoke(new CommandContext(rest, rawLine, userState, this));
+        return command.Invoke(new CommandContext<S>(rest, rawLine, userState, this));
     }
 
     public IEnumerable<string> Suggest(string prefix)

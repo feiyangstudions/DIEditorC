@@ -39,6 +39,6 @@ internal class DIEditorC
 
         registry.WarnMissingRules(options.Schema);
 
-        new BetterConsoleShell(registry, options, new DIEState()).Run();
+        new BetterConsoleShell<DIEState>(registry, options, new DIEState()).Run();
     }
 }

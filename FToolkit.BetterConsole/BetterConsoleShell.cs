@@ -7,17 +7,24 @@ using FToolkit.BetterConsole.Terminal;
 
 namespace FToolkit.BetterConsole;
 
-public sealed class BetterConsoleShell
+public sealed class BetterConsoleShell<S>
 {
-    readonly CommandRegistry _registry;
+    readonly CommandRegistry<S> _registry;
     readonly BetterConsoleOptions _options;
-    readonly object? _userState;
+    readonly S _userState;
 
-    public BetterConsoleShell(CommandRegistry registry, BetterConsoleOptions options, object? userState = null)
+    public BetterConsoleShell(CommandRegistry<S> registry, BetterConsoleOptions options)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _options = options ?? throw new ArgumentNullException(nameof(options));
-        _userState = userState;
+        _userState = default(S) ?? throw new ArgumentNullException(nameof(_userState));
+    }
+
+    public BetterConsoleShell(CommandRegistry<S> registry, BetterConsoleOptions options, S userState)
+    {
+        _registry = registry ?? throw new ArgumentNullException(nameof(registry));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _userState = userState ?? throw new ArgumentNullException(nameof(userState));
     }
 
     public void Run()
