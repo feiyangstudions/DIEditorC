@@ -2,7 +2,10 @@
 using FToolkit.BetterConsole.Commands;
 using FToolkit.BetterConsole.Terminal;
 using FToolkit.BetterConsole.Util;
+using ShellResourceKit;
+using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace DIEditorC;
 
@@ -11,6 +14,8 @@ internal sealed class DIEState
     public string CurrentDirectory = Environment.CurrentDirectory;
     public DIEModes CurrentState = DIEModes.Select;
     public DIContent dIContent = new DIContent();
+    public StringResourceTable IndirectStringTable = null;
+    public string ISPath = "";
 }
 
 internal static class DIECommands
@@ -31,6 +36,8 @@ internal static class DIECommands
         registry.Register(new CommandInfo<DIEState>("gen", "gen", "切换到生成模式", Gen, "generate", "generatemode", "genmode"));
         registry.Register(new CommandInfo<DIEState>("saveas", "saveas <路径>", "将当前配置另存为为任意文件(仅生成模式可用)", SaveAs));
         registry.Register(new CommandInfo<DIEState>("import", "import <路径>", "从自定义文件导入配置", Import, "importfrom"));
+        registry.Register(new CommandInfo<DIEState>("buildist", "buildist <路径> <语言>", "从指定的dll提取资源引用表", BuildIndirectStringTable));
+        registry.Register(new CommandInfo<DIEState>("findis", "findis <操作> <值>", "查找资源引用", FindIndirectString));
         registry.Register(new CommandInfo<DIEState>("help", "help", "显示帮助", Help, "?"));
         registry.Register(new CommandInfo<DIEState>("exit", "exit", "退出程序", _ => false, "quit", "q"));
     }
@@ -78,15 +85,16 @@ internal static class DIECommands
         }
         else if (File.Exists(ctx.Args[0]))
         {
-            ctx.Error("选择的路径是文件而不是目录: " + Ansi.Sgr(AnsiColor.Red) + ctx.Args[0] + Ansi.Reset);
-        } else if (Directory.Exists(Path.Combine(ctx.UserState.CurrentDirectory, ctx.Args[0])))
+            ctx.ErrorLine("选择的路径是文件而不是目录: " + Ansi.Sgr(AnsiColor.Red) + ctx.Args[0] + Ansi.Reset);
+        }
+        else if (Directory.Exists(Path.Combine(ctx.UserState.CurrentDirectory, ctx.Args[0])))
         {
             ctx.UserState.CurrentDirectory = Path.GetFullPath(Path.Combine(ctx.UserState.CurrentDirectory, ctx.Args[0]));
             ctx.WriteLine("选择目录为: " + Ansi.Sgr(AnsiColor.Cyan) + ctx.UserState.CurrentDirectory + Ansi.Reset);
         }
         else
         {
-            ctx.Error("选择的目录不存在: " + Ansi.Sgr(AnsiColor.Red) + ctx.Args[0] + Ansi.Reset);
+            ctx.ErrorLine("选择的目录不存在: " + Ansi.Sgr(AnsiColor.Red) + ctx.Args[0] + Ansi.Reset);
         }
         return true;
     }
@@ -133,15 +141,20 @@ internal static class DIECommands
                 if (ctx.Args.Count != 2) { ctx.WarnLine("命令语法不正确。\n用法: set name <新名称>"); return true; }
                 ctx.UserState.dIContent.CustomName = ctx.Args[1];
                 ctx.WriteLine($"已设置文件夹自定义名称为: {Ansi.Sgr(AnsiColor.Cyan)}{ctx.Args[1]}{Ansi.Reset}");
+                // 解析资源引用
+                Regex regex = new Regex(@"^@(?<path>(?:%[^%]+%|[A-Za-z]:\\\\)[^\r\n,<>|]*|[^,\r\n]+),-(?<index>\d+)$");
+                if (regex.Match(ctx.Args[1]).Success)
+                {
+                    var parseres = DLLResourceParser.ParseResource(ctx.Args[1]);
+                    ctx.WriteLine("[资源引用] 转换结果: " + Ansi.Sgr(AnsiColor.BrightBlue) + parseres + Ansi.Reset, AnsiColor.BrightBlack);
+                }
                 break;
             case "icon":
                 if (ctx.Args.Count != 2) { ctx.WarnLine("命令语法不正确。\n用法: set icon <新图标路径>"); return true; }
-                string path;
-                if (ctx.Args[1].StartsWith("@")) path = Environment.ExpandEnvironmentVariables(ctx.Args[1].Substring(1));
-                else path = ctx.Args[1];
+                string path = Environment.ExpandEnvironmentVariables(ctx.Args[1].Substring(1));
                 if (!File.Exists(path))
                 {
-                    ctx.WarnLine("指定的图标文件不存在 (如果您要使用环境变量，请以 @ 开头)");
+                    ctx.WarnLine("指定的图标文件不存在");
                     return true;
                 }
                 ctx.UserState.dIContent.CustomIconPath = ctx.Args[1];
@@ -152,7 +165,8 @@ internal static class DIECommands
                 try
                 {
                     ctx.UserState.dIContent.CustomIconIndex = int.Parse(ctx.Args[1]);
-                } catch (FormatException)
+                }
+                catch (FormatException)
                 {
                     ctx.WarnLine("索引必须是整数");
                     return true;
@@ -296,7 +310,7 @@ internal static class DIECommands
         }
         catch (Exception ex)
         {
-            ctx.Error($"删除desktop.ini文件失败: {ex.Message}");
+            ctx.ErrorLine($"删除desktop.ini文件失败: {ex.Message}");
             return false;
         }
         return true;
@@ -304,7 +318,7 @@ internal static class DIECommands
 
     static bool Save(CommandContext<DIEState> ctx)
     {
-        if (ctx.Args.Count > 4) 
+        if (ctx.Args.Count > 4)
         {
             var warn = """
                 命令语法不正确。\n用法: save [--file-only] [--no-system-file] [--no-hidden-file] [--force-ansi-encoding]
@@ -314,7 +328,7 @@ internal static class DIECommands
                     --force-ansi-encoding: 强制使用ANSI编码保存desktop.ini (默认使用UTF-16 LE)
                 """;
             ctx.WarnLine(warn);
-            return true; 
+            return true;
         }
         if (ctx.UserState.CurrentState != DIEModes.Edit)
         {
@@ -341,7 +355,7 @@ internal static class DIECommands
             ctx.WarnLine(warn);
             return true;
         }
-        foreach(var option in options) 
+        foreach (var option in options)
         {
             switch (option.Key)
             {
@@ -393,9 +407,10 @@ internal static class DIECommands
                 // 一定要用path，不是dipath，因为DISave中会加上"\desktop.ini"，否则会出现"D:\demo\desktop.ini\desktop.ini"的错误路径
                 DISave.SaveAsDI(path, diContent, encoding);
             }
-        } catch (Exception ex)
+        }
+        catch (Exception ex)
         {
-            ctx.Error($"保存配置失败: {ex.Message}");
+            ctx.ErrorLine($"保存配置失败: {ex.Message}");
             return false;
         }
         ctx.WriteLine($"已保存配置并生成desktop.ini文件: {Ansi.Sgr(AnsiColor.Cyan)}{dipath}{Ansi.Reset}");
@@ -446,7 +461,7 @@ internal static class DIECommands
         }
         catch (Exception ex)
         {
-            ctx.Error($"保存失败: {ex.Message}");
+            ctx.ErrorLine($"保存失败: {ex.Message}");
             return false;
         }
         ctx.WriteLine($"已保存为: {Ansi.Sgr(AnsiColor.Cyan)}{path}{Ansi.Reset}");
@@ -498,7 +513,8 @@ internal static class DIECommands
             }
             if (string.IsNullOrWhiteSpace(cont)) ctx.WriteLine("(空)", AnsiColor.BrightBlack);
             else ctx.WriteLine(cont);
-        } else if (ctx.UserState.CurrentState.Equals(DIEModes.Edit) || ctx.UserState.CurrentState.Equals(DIEModes.Generate))
+        }
+        else if (ctx.UserState.CurrentState.Equals(DIEModes.Edit) || ctx.UserState.CurrentState.Equals(DIEModes.Generate))
         {
             ctx.WriteLine("当前desktop.ini内容(编辑后内容,可能未被保存):", AnsiColor.BrightBlue);
             var cont = DIGenerator.Generate(ctx.UserState.dIContent);
@@ -510,7 +526,8 @@ internal static class DIECommands
 
     static bool Print(CommandContext<DIEState> ctx)
     {
-        if (ctx.Args.Count == 1) {
+        if (ctx.Args.Count == 1)
+        {
             var path = ctx.Args[0];
             var path2 = Path.Combine(ctx.UserState.CurrentDirectory, ctx.Args[0]);
             if (!Path.Exists(path)) path = path2;
@@ -600,26 +617,108 @@ internal static class DIECommands
         }
         catch (Exception ex)
         {
-            ctx.Error($"导入配置失败: {ex.Message}");
+            ctx.ErrorLine($"导入配置失败: {ex.Message}");
             return false;
         }
         ctx.WriteLine($"已从文件导入配置: {Ansi.Sgr(AnsiColor.Cyan)}{path}{Ansi.Reset}");
         return true;
     }
 
-    static bool Help(CommandContext<DIEState> ctx)
+    static bool BuildIndirectStringTable(CommandContext<DIEState> ctx)
     {
-        Console.WriteLine();
-        foreach (CommandInfo<DIEState> command in ctx.Registry.Commands)
-            Console.WriteLine("  "
-                + Ansi.Sgr(AnsiColor.Blue, true) + TextWidth.Pad(command.Usage, 30)
-                + Ansi.Sgr(AnsiColor.BrightBlack) + command.Description + Ansi.Reset);
-
-        Console.WriteLine();
-        Console.WriteLine(Ansi.Sgr(AnsiColor.BrightBlack)
-            + "快捷键  Ctrl+A/E 行首行尾  Ctrl+K/U 删至行尾行首  Ctrl+W 删词  Tab 补全  ↑↓ 历史"
-            + Ansi.Reset);
-        Console.WriteLine();
+        if (ctx.Args.Count != 2) { ctx.WarnLine("命令语法不正确。\n用法: buildist <路径> <语言>"); return true; }
+        var path = Environment.ExpandEnvironmentVariables(ctx.Args[0]);
+        if (File.Exists(path))
+        {
+            try
+            {
+                var table = StringResourceTable.Build(path, ctx.Args[1]);
+                ctx.UserState.IndirectStringTable = table;
+                ctx.UserState.ISPath = path;
+                ctx.WriteLine($"已从DLL提取资源引用表: {Ansi.Sgr(AnsiColor.Cyan)}{ctx.Args[0]}{Ansi.Reset}");
+            }
+            catch (Exception ex)
+            {
+                ctx.ErrorLine($"提取资源引用表失败: {ex.Message}");
+                return false;
+            }
+        }
+        else
+        {
+            ctx.WarnLine($"指定的文件不存在: {Ansi.Sgr(AnsiColor.Cyan)}{ctx.Args[0]}{Ansi.Reset}");
+            return true;
+        }
         return true;
     }
+
+    static bool FindIndirectString(CommandContext<DIEState> ctx)
+    {
+        if (ctx.Args.Count != 2) { ctx.WarnLine("命令语法不正确。\n用法: findis <操作> <值>\n可用操作: index, value"); return true; }
+        if (ctx.UserState.IndirectStringTable == null)
+        {
+            ctx.WarnLine("请先使用 buildist 命令提取资源引用表");
+            return true;
+        }
+        var table = ctx.UserState.IndirectStringTable;
+        switch (ctx.Args[0])
+        {
+            case "index":
+                try
+                {
+                    var result = table.Get(uint.Parse(ctx.Args[1]));
+                    if (result.Text == null)
+                    {
+                        ctx.WriteLine($"未找到索引[{ctx.Args[1]}]");
+                    }
+                    else
+                    {
+                        ctx.WriteLine($"索引[{ctx.Args[1]}]: \"{result.Text}\"");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ctx.WarnLine($"查找索引失败: {ex.Message}");
+                }
+                break;
+            case "value":
+                var value = table.LookupFirst(ctx.Args[1]);
+                if (value.HasValue)
+                {
+                    ctx.WriteLine($"值[{ctx.Args[1]}]: \"{value.Value}\"");
+                }
+                else
+                {
+                    ctx.WriteLine($"未找到值[{ctx.Args[1]}]");
+                    StringResourceFinder finder = new StringResourceFinder(Path.GetDirectoryName(ctx.UserState.ISPath));
+                    var rsr = finder.Find(ctx.Args[1], Path.GetFileName(ctx.UserState.ISPath), MatchMode.Fuzzy, threshold: 0.7);
+                    if (rsr.HasMatches)
+                    {
+                        ctx.WriteLine("您是否在找这些: ");
+                        foreach(var m in rsr.Matches)
+                            ctx.WriteLine($"索引[{m.Id}]: \"{m.Text}\" (匹配度: {m.Score:0.000})");
+                    }
+                }
+                break;
+            default:
+                ctx.WarnLine("命令语法不正确。\n用法: findis <操作> <值>\n可用操作: index, value");
+                return true;
+        }
+        return true;
+    }
+
+    static bool Help(CommandContext<DIEState> ctx)
+        {
+            Console.WriteLine();
+            foreach (CommandInfo<DIEState> command in ctx.Registry.Commands)
+                Console.WriteLine("  "
+                    + Ansi.Sgr(AnsiColor.Blue, true) + TextWidth.Pad(command.Usage, 30)
+                    + Ansi.Sgr(AnsiColor.BrightBlack) + command.Description + Ansi.Reset);
+
+            Console.WriteLine();
+            Console.WriteLine(Ansi.Sgr(AnsiColor.BrightBlack)
+                + "快捷键  Ctrl+A/E 行首行尾  Ctrl+K/U 删至行尾行首  Ctrl+W 删词  Tab 补全  ↑↓ 历史"
+                + Ansi.Reset);
+            Console.WriteLine();
+            return true;
+        }
 }

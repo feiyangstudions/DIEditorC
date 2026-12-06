@@ -5,11 +5,11 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-	  <ApplicationVersion>1.0.0.0</ApplicationVersion>
-	  <Version>1.0.0</Version>
-	  <AssemblyVersion>1.0.0.0</AssemblyVersion>
-	  <FileVersion>1.0.0.0</FileVersion>
-	  <ProductVersion>1.0.0.0</ProductVersion>
+	  <ApplicationVersion>1.1.0.0</ApplicationVersion>
+	  <Version>1.1.0</Version>
+	  <AssemblyVersion>1.1.0.0</AssemblyVersion>
+	  <FileVersion>1.1.0.0</FileVersion>
+	  <ProductVersion>1.1.0.0</ProductVersion>
 	  <Company>个人开发者</Company>
 	  <Product>Feiyang 的desktop.ini编辑器</Product>
 	  <ProductName>Feiyang 的desktop.ini编辑器</ProductName>
