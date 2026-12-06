@@ -12,12 +12,24 @@ public readonly struct HighlightRule
     public AnsiColor Color { get; }
     public bool Bold { get; }
 
+    /// <summary>
+    /// 条件高亮的附加信息；普通词表规则为 null。
+    /// 由 HighlightRuleBuilder.Build() 带出，交给 AddWhen 使用。
+    /// </summary>
+    public ConditionalHighlightRule? Conditional { get; }
+
     public HighlightRule(string word, TokenKind kind, AnsiColor color, bool bold = false)
+        : this(word, kind, color, bold, null) { }
+
+    /// <summary>新增重载（原构造函数保持不变）：带上条件信息。</summary>
+    public HighlightRule(string word, TokenKind kind, AnsiColor color, bool bold,
+                         ConditionalHighlightRule? conditional)
     {
         Word = word ?? throw new ArgumentNullException(nameof(word));
         Kind = kind;
         Color = color;
         Bold = bold;
+        Conditional = conditional;
     }
 }
 
@@ -35,6 +47,9 @@ public sealed class HighlightSchema
     readonly Dictionary<string, string> _canonical
         = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>条件高亮规则（AddWhen 注册），按注册顺序判定。</summary>
+    readonly List<ConditionalHighlightRule> _conditional = new();
+
     /// <summary>是否把 -v / --help 这类开关判为灰色参数。</summary>
     public bool HighlightOptions { get; set; } = true;
 
@@ -44,6 +59,9 @@ public sealed class HighlightSchema
     public IReadOnlyList<HighlightRule> Rules => _rules;
 
     public IEnumerable<ArgumentHighlightSet> ArgumentSets => _arguments.Values;
+
+    /// <summary>已注册的条件高亮规则。</summary>
+    public IReadOnlyList<ConditionalHighlightRule> ConditionalRules => _conditional;
 
     // ================= 全局词表 =================
 
@@ -149,6 +167,96 @@ public sealed class HighlightSchema
             return true;
 
         rule = default;
+        return false;
+    }
+
+    // ================= 条件高亮（AddWhen） =================
+
+    /// <summary>
+    /// 注册一条条件高亮规则：满足 rule 里的全部条件时，把命中的词刷成 color/bold。
+    /// <para>
+    /// 典型用法：
+    /// <code>
+    /// schema.AddWhen(AnsiColor.BrightBlue, false,
+    ///     new HighlightRuleBuilder()
+    ///         .ApplyTo("set")
+    ///         .ArgumentIndex(1)
+    ///         .If(ctx =&gt; ctx.PreviousArgument == "filename")
+    ///         .Highlight("add", "remove", "ren")
+    ///         .Build());
+    /// </code>
+    /// </para>
+    /// <para>不调用 ApplyTo 即为全局规则：对所有命令生效，但命令名本身永不着色。</para>
+    /// </summary>
+    public HighlightSchema AddWhen(AnsiColor color, bool bold, HighlightRule rule)
+    {
+        ConditionalHighlightRule conditional = rule.Conditional
+            ?? BuildFromPlainRule(rule);      // 兼容直接传普通词表规则的情况
+
+        _conditional.Add(conditional.WithStyle(color, bold));
+        return this;
+    }
+
+    /// <summary>注册条件高亮，颜色取 rule.Color / rule.Bold。</summary>
+    public HighlightSchema AddWhen(HighlightRule rule)
+        => AddWhen(rule.Color, rule.Bold, rule);
+
+    /// <summary>直接注册一个已构造好的条件规则（颜色以规则自身为准）。</summary>
+    public HighlightSchema AddWhen(ConditionalHighlightRule rule)
+    {
+        if (rule is null) throw new ArgumentNullException(nameof(rule));
+        _conditional.Add(rule);
+        return this;
+    }
+
+    /// <summary>注册条件高亮：由一个 Builder 现配现用。</summary>
+    public HighlightSchema AddWhen(AnsiColor color, bool bold, HighlightRuleBuilder builder)
+    {
+        if (builder is null) throw new ArgumentNullException(nameof(builder));
+        return AddWhen(builder.BuildConditional(color, bold));
+    }
+
+    static ConditionalHighlightRule BuildFromPlainRule(HighlightRule rule)
+    {
+        string[] words = string.IsNullOrEmpty(rule.Word)
+            ? Array.Empty<string>()
+            : rule.Word.Split('|', StringSplitOptions.RemoveEmptyEntries);
+
+        return new ConditionalHighlightRule(null, null, words,
+            Array.Empty<System.Text.RegularExpressions.Regex>(),
+            Array.Empty<Func<HighlightContext, bool>>(),
+            rule.Color, rule.Bold);
+    }
+
+    /// <summary>清空全部条件高亮规则，便于热重载配置。</summary>
+    public HighlightSchema ClearConditionalRules()
+    {
+        _conditional.Clear();
+        return this;
+    }
+
+    /// <summary>
+    /// 按上下文判定条件高亮。命令专属规则优先于全局规则，同类按注册顺序取第一条命中。
+    /// </summary>
+    public bool TryMatchConditional(HighlightContext context, out AnsiColor color, out bool bold)
+    {
+        if (context is not null && _conditional.Count > 0)
+        {
+            foreach (ConditionalHighlightRule rule in _conditional)
+            {
+                if (rule.IsGlobal) continue;
+                if (rule.Matches(context)) { color = rule.Color; bold = rule.Bold; return true; }
+            }
+
+            foreach (ConditionalHighlightRule rule in _conditional)
+            {
+                if (!rule.IsGlobal) continue;
+                if (rule.Matches(context)) { color = rule.Color; bold = rule.Bold; return true; }
+            }
+        }
+
+        color = AnsiColor.Default;
+        bold = false;
         return false;
     }
 

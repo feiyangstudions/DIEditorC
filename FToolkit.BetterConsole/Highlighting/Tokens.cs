@@ -4,7 +4,13 @@ namespace FToolkit.BetterConsole.Highlighting;
 
 public enum TokenKind
 {
-    Plain, Command, Parameter, String, Number, Variable, Operator, Redirect, Comment, Error
+    Plain, Command, Parameter, String, Number, Variable, Operator, Redirect, Comment, Error,
+
+    /// <summary>
+    /// 由条件高亮规则（<see cref="HighlightSchema.AddWhen(AnsiColor, bool, HighlightRule)"/>）命中的词。
+    /// 新成员追加在末尾，原有取值不变。
+    /// </summary>
+    Highlight,
 }
 
 public readonly struct Token

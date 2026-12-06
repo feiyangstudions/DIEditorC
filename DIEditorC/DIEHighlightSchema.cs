@@ -21,6 +21,8 @@ internal static class DIEHighlightSchema
         // 命令：蓝色
         .Add("sel", TokenKind.Command, AnsiColor.Blue, true)
         .Add("select", TokenKind.Command, AnsiColor.Blue, true)
+        .Add("cd", TokenKind.Command, AnsiColor.Blue, true)
+        .Add("changedir", TokenKind.Command, AnsiColor.Blue, true)
         .Add("set", TokenKind.Command, AnsiColor.Blue, true)
         .Add("del", TokenKind.Command, AnsiColor.Blue, true)
         .Add("delete", TokenKind.Command, AnsiColor.Blue, true)
@@ -28,10 +30,18 @@ internal static class DIEHighlightSchema
         .Add("remove", TokenKind.Command, AnsiColor.Blue, true)
         .Add("showraw", TokenKind.Command, AnsiColor.Blue, true)
         .Add("save", TokenKind.Command, AnsiColor.Blue, true)
+        .Add("saveas", TokenKind.Command, AnsiColor.Blue, true)
+        .Add("import", TokenKind.Command, AnsiColor.Blue, true)
+        .Add("importfrom", TokenKind.Command, AnsiColor.Blue, true)
         .AddArgumentsAt("set", 0, AnsiColor.BrightBlue, false, "name", "icon", "iconindex", "infotip", "filenames")
         .AddArgumentsAt("del", 0, AnsiColor.BrightBlue, false, "name", "icon", "iconindex", "infotip", "filenames")
         .AddArgumentsAt("delete", 0, AnsiColor.BrightBlue, false, "name", "icon", "iconindex", "infotip", "filenames")
-        .AddArgumentsAt("set", 1, AnsiColor.BrightBlue, false, "add", "remove", "ren")
+        .AddWhen(AnsiColor.BrightBlue, false, new HighlightRuleBuilder()
+            .ApplyTo("set")
+            .ArgumentIndex(1)
+            .If((ctx) => ctx.PreviousArgument == "filenames")
+            .Highlight("add", "remove", "ren")
+            .Build())
 
         // 只读命令：亮蓝色
         .Add("help", TokenKind.Command, AnsiColor.BrightBlue)
@@ -52,5 +62,9 @@ internal static class DIEHighlightSchema
         .Add("edit", TokenKind.Command, AnsiColor.Green, true)
         .Add("editmode", TokenKind.Command, AnsiColor.Green, true)
         .Add("selmode", TokenKind.Command, AnsiColor.Green, true)
-        .Add("selectmode", TokenKind.Command, AnsiColor.Green, true);
+        .Add("selectmode", TokenKind.Command, AnsiColor.Green, true)
+        .Add("gen", TokenKind.Command, AnsiColor.Green, true)
+        .Add("generate", TokenKind.Command, AnsiColor.Green, true)
+        .Add("generatemode", TokenKind.Command, AnsiColor.Green, true)
+        .Add("genmode", TokenKind.Command, AnsiColor.Green, true);
 }
