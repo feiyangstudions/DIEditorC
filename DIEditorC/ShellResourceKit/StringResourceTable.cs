@@ -1,14 +1,10 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Linq;
 using System.Text;
 
 namespace ShellResourceKit
 {
     /// <summary>
-    /// 一个模块的「全量字符串表」：既能 ID → 文本，也能文本 → ID（这就是你要的那张表）。
+    /// 一个模块的「全量字符串表」：既能 ID → 文本，也能文本 → ID
     /// </summary>
     /// <remarks>
     /// <para>

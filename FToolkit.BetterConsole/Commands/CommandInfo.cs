@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using FToolkit.BetterConsole.Scripting;
 
 namespace FToolkit.BetterConsole.Commands;
 
@@ -30,10 +31,17 @@ public sealed class CommandInfo<S>
         _aliases = new List<string>(aliases ?? Array.Empty<string>());
     }
 
-    public bool Invoke(CommandContext<S> context) 
-    { 
+    /// <summary>
+    /// 执行命令，并在命令输出后补一个用于分隔的空行（与手动输入的观感一致）。
+    /// <para>
+    /// 脚本把回显关掉（<c>RunShowPrompt = false</c>）时不再补这个空行，
+    /// 否则输出里会夹着来路不明的空行。
+    /// </para>
+    /// </summary>
+    public bool Invoke(CommandContext<S> context)
+    {
         var r = _handler(context);
-        Console.WriteLine();
+        if (!ScriptScope.SuppressTrailingBlankLine) Console.WriteLine();
         return r;
     }
 

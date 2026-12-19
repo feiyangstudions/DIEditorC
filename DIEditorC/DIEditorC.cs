@@ -1,7 +1,6 @@
 ﻿using FToolkit.BetterConsole;
 using FToolkit.BetterConsole.Commands;
 using FToolkit.BetterConsole.Terminal;
-using DIEditor.Core;
 
 namespace DIEditorC;
 
@@ -46,7 +45,7 @@ internal class DIEditorC
         {
             Prompt = "DI > ",
             PromptProvider = (state) =>
-                Ansi.Sgr(AnsiColor.Cyan, true) + "DI "+ Ansi.Reset + "["
+                Ansi.Sgr(AnsiColor.Cyan, true) + "DI " + Ansi.Reset + "["
                 + Ansi.Sgr(AnsiColor.BrightBlue) + state.CurrentState.ToString().ToCharArray()[0]
                 + Ansi.Reset + "] "
                 + state.CurrentDirectory + "> ",
@@ -54,6 +53,13 @@ internal class DIEditorC
                    + Ansi.Sgr(AnsiColor.BrightBlack) + " - desktop.ini编辑器 终端版本" + Ansi.Reset,
             ExitMessage = "正在退出 DIEditorC ...",
             Schema = DIEHighlightSchema.Create(),
+            EscapingSettings = new EscapingSettings
+            {
+                Enabled = false,
+                EscapeCharacterInString = '`',
+                EnabledInString = true,
+                Rules = DIEEscapeSequenceRules.Create()
+            }
         };
 
         registry.WarnMissingRules(options.Schema);

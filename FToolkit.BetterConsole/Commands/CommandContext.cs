@@ -1,8 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Text;
+using FToolkit.BetterConsole.Highlighting;
+using FToolkit.BetterConsole.Scripting;
 using FToolkit.BetterConsole.Terminal;
+using FToolkit.BetterConsole.Util;
 
 namespace FToolkit.BetterConsole.Commands;
 
@@ -13,17 +15,54 @@ public sealed class CommandContext<U>
     public U UserState { get; }
     public CommandRegistry<U> Registry { get; }
 
+    /// <summary>由注册表注入的全局选项；没有注入时为 null（首次访问 <see cref="Options"/> 时补一个默认实例）。</summary>
+    BetterConsoleOptions<U>? _options;
+
+    /// <summary>兼容旧写法：选项从注册表上取（<c>CommandRegistry&lt;U&gt;.Options</c>）。</summary>
     public CommandContext(
         IReadOnlyList<string> args,
         string rawLine,
         U userState,
         CommandRegistry<U> registry)
+        : this(args, rawLine, userState, registry, registry?.Options)
+    {
+    }
+
+    /// <summary>新建上下文，并显式指定全局选项（注册表未挂选项时用它）。</summary>
+    public CommandContext(
+        IReadOnlyList<string> args,
+        string rawLine,
+        U userState,
+        CommandRegistry<U> registry,
+        BetterConsoleOptions<U>? options)
     {
         Args = args; RawLine = rawLine; UserState = userState; Registry = registry;
+        _options = options ?? registry?.Options;
     }
 
     /// <summary>取宿主自己的状态对象。</summary>
     public T? State<T>() where T : class => UserState as T;
+
+    // ================= 全局选项（新增） =================
+
+    /// <summary>
+    /// 当前 shell 的全局选项，命令里可以直接读写。
+    /// <para>
+    /// 改 <c>ExitMessage</c>、<c>Prompt</c>、<c>PromptProvider</c>、<c>RunShowPrompt</c>、
+    /// <c>RunEchoOutput</c>（以及 <c>EscapingSettings</c>、<c>ScriptEcho</c> 等）都会立刻对
+    /// <b>后续输入行和后续脚本</b> 生效，因为它们每次执行都会重新读取选项。
+    /// </para>
+    /// <code>
+    /// ctx.Options.Prompt = "[debug]&gt; ";
+    /// ctx.Options.ExitMessage = "再见";
+    /// ctx.Options.RunShowPrompt = false;   // 之后的脚本不再回显提示符与命令
+    /// </code>
+    /// <para>
+    /// 若上下文是宿主自己 new 出来的（注册表上也没挂选项），这里会给出一个独立的默认实例，
+    /// 对它做的修改不会影响任何 shell。
+    /// </para>
+    /// </summary>
+    public BetterConsoleOptions<U> Options => _options ??= new BetterConsoleOptions<U>();
 
     // ================= 输出 =================
     // 约定：Write / Warn / Error 只写内容、不换行；需要换行请用 ...Line 版本。
@@ -61,13 +100,65 @@ public sealed class CommandContext<U>
 
     public void Clear() => ConsoleScreen.Clear();
 
-    // ================= 输入：ReadChar / ReadLine =================
-    // 说明：以下全是新增成员，原有字段与方法签名一律未改动。
+    // ================= 在命令里执行命令（新增） =================
 
     /// <summary>
-    /// 读一个字符，效果同 <c>Console.ReadLine</c> 之外的 <c>Console.ReadKey()</c> 的字符形态：
-    /// 按键按下立即返回，不必等回车。<b>默认回显</b>（与 <c>Console.ReadKey()</c> 一致）。
-    /// 返回 '\0' 表示输入已结束（EOF 或 Ctrl+C）。
+    /// 在命令内部执行一段脚本（等价于「像脚本那样」跑几条命令），复用同一份注册表与用户状态。
+    /// <para>命令之间用分号或换行分隔，切分规则由 <c>Parser</c> 决定。</para>
+    /// <code>
+    /// ctx.Run("select demo; info");       // 依次执行 select demo 与 info
+    /// </code>
+    /// <para>
+    /// 回显 / 静默等行为跟随当前 <see cref="Options"/>（<c>RunShowPrompt</c>、<c>RunEchoOutput</c> 等）。
+    /// 返回的 <c>ScriptResult.ExitCode</c> 是失败条数总和（含嵌套调用里的失败）。
+    /// </para>
+    /// </summary>
+    /// <param name="script">脚本文本（不是文件路径）。</param>
+    public ScriptResult Run(string script) => Run(script, options: null);
+
+    /// <summary>在命令内部执行一段脚本，并指定本次的脚本选项。</summary>
+    /// <param name="script">脚本文本（不是文件路径）。</param>
+    /// <param name="options">本次执行的选项；null 表示按当前 <see cref="Options"/> 生成。</param>
+    public ScriptResult Run(string script, ScriptRunOptions? options)
+    {
+        if (script is null) throw new ArgumentNullException(nameof(script));
+
+        ScriptRunner<U> runner = CreateRunner();
+        return runner.RunScript(script, UserState, options ?? BuildRunOptions());
+    }
+
+    /// <summary>在命令内部执行一个脚本文件（不抛异常，失败信息在 <c>ScriptResult.Message</c>）。</summary>
+    /// <param name="path">脚本文件路径（相对路径按当前工作目录解析）。</param>
+    public ScriptResult RunFile(string path) => RunFile(path, options: null);
+
+    /// <summary>在命令内部执行一个脚本文件，并指定本次的脚本选项。</summary>
+    /// <param name="path">脚本文件路径（相对路径按当前工作目录解析）。</param>
+    /// <param name="options">本次执行的选项；null 表示按当前 <see cref="Options"/> 生成。</param>
+    public ScriptResult RunFile(string path, ScriptRunOptions? options)
+    {
+        ScriptRunner<U> runner = CreateRunner();
+        return runner.RunFile(path, UserState, options ?? BuildRunOptions());
+    }
+
+    /// <summary>按当前 <see cref="Options"/> 生成一份脚本选项（含提示符、转义、高亮）。</summary>
+    public ScriptRunOptions BuildRunOptions()
+    {
+        var options = Options;
+        return options.CreateScriptRunOptions(Registry?.Parser, UserState, ResolveHighlighter(options));
+    }
+
+    ScriptRunner<U> CreateRunner()
+        => new ScriptRunner<U>(Registry ?? throw new InvalidOperationException("CommandContext 没有注册表，无法执行命令"),
+                               Registry.Parser);
+
+    static IHighlighter ResolveHighlighter(BetterConsoleOptions<U> options)
+        => options.Highlighter ?? new RuleBasedHighlighter(options.Schema);
+
+    // ================= 输入：ReadChar / ReadLine =================
+
+    /// <summary>
+    /// 读一个字符，效果同 <c>Console.ReadKey()</c> 的字符形态：按键按下立即返回，不必等回车。
+    /// <b>默认回显</b>。返回 '\0' 表示输入已结束（EOF 或 Ctrl+C）。
     /// </summary>
     /// <param name="echo">是否把按下的字符回显到屏幕。默认 true。</param>
     public char ReadChar(bool echo = true) => ReadKey(echo).KeyChar;

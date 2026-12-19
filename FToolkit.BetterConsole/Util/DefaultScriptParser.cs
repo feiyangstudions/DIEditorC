@@ -96,8 +96,23 @@ namespace FToolkit.BetterConsole.Util
                 {
                     if (i + 1 < n)
                     {
-                        buffer.Append(script[i + 1]);          // 让 \; 不被当分隔符
-                        if (script[i + 1] == '\n') currentLine++;
+                        char escaped = script[i + 1];
+
+                        // 只对分隔符按转义处理；其余情况把转义对原样留给 CommandLineParser，
+                        // 否则 sel D:\\demo 这类 Windows 路径会丢反斜杠，变成 D:demo。
+                        if (escaped == ';')
+                        {
+                            buffer.Append(';');                      // \\; 表示字面分号
+                        }
+                        else if (escaped == '\n' || escaped == '\r')
+                        {
+                            if (escaped == '\n') currentLine++;       // 续行：不切分，也不留下换行
+                        }
+                        else
+                        {
+                            buffer.Append(c).Append(escaped);            // 原样保留转义对
+                        }
+
                         i += 2;
                         continue;
                     }

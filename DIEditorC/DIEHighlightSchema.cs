@@ -11,7 +11,7 @@ internal static class DIEHighlightSchema
         .SetColor(TokenKind.Command, AnsiColor.BrightWhite, true)
         .SetColor(TokenKind.Parameter, AnsiColor.BrightBlack)
         .SetColor(TokenKind.String, AnsiColor.Green)
-        .SetColor(TokenKind.Number, AnsiColor.BrightMagenta)
+        .SetColor(TokenKind.Number, AnsiColor.White)
         .SetColor(TokenKind.Variable, AnsiColor.Cyan)
         .SetColor(TokenKind.Operator, AnsiColor.Magenta)
         .SetColor(TokenKind.Redirect, AnsiColor.Magenta)
@@ -55,6 +55,7 @@ internal static class DIEHighlightSchema
         .Add("showtype", TokenKind.Command, AnsiColor.BrightBlue)
         .Add("printraw", TokenKind.Command, AnsiColor.BrightBlue)
         .Add("print", TokenKind.Command, AnsiColor.BrightBlue)
+        .Add("echo", TokenKind.Command, AnsiColor.BrightBlue)
 
         // 退出：红色
         .Add("exit", TokenKind.Command, AnsiColor.Red, true)

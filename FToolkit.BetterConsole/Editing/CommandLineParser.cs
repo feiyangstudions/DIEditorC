@@ -6,11 +6,29 @@ namespace FToolkit.BetterConsole.Editing;
 
 public static class CommandLineParser
 {
-    /// <summary>拆行。支持半角/全角引号、引号内空格、双引号内 \" \\ \n \t \r 转义。</summary>
-    public static List<string> Split(string line) => Split(line, out _);
+    // ===================== 拆行（可配置转义） =====================
+    // 约定：
+    //   1. 传 null（或不传）→ 完全不处理转义，引号内外都按原始字符原样收下。
+    //      这是 2.0 起的默认行为，需要旧行为请显式传 EscapingSettings.Legacy。
+    //   2. 传 EscapingSettings → 引号外按 EscapeCharacter / Enabled 处理，
+    //      引号内按 EscapeCharacterInString / EnabledInString 处理，
+    //      命中 Rules 就替换，未命中按 Rules.Unmatched 决定（原样 / 删转义符 / 自定义）。
 
-    /// <summary>拆行，同时带回每个参数是否被引号包裹。</summary>
+    /// <summary>拆行，<b>不处理任何转义</b>（引号内外均原样）。</summary>
+    public static List<string> Split(string line) => Split(line, escaping: null, out _);
+
+    /// <summary>拆行，同时带回每个参数是否被引号包裹（不处理任何转义）。</summary>
     public static List<string> Split(string line, out List<bool> quoted)
+        => Split(line, escaping: null, out quoted);
+
+    /// <summary>拆行，按 <paramref name="escaping"/> 处理转义；传 null 表示不处理转义。</summary>
+    /// <param name="line">待拆分的命令行文本。</param>
+    /// <param name="escaping">转义设置；null 或未启用时不处理转义。</param>
+    public static List<string> Split(string line, EscapingSettings? escaping)
+        => Split(line, escaping, out _);
+
+    /// <summary>拆行，带回引号标记，并按 <paramref name="escaping"/> 处理转义。</summary>
+    public static List<string> Split(string line, EscapingSettings? escaping, out List<bool> quoted)
     {
         var parts = new List<string>();
         quoted = new List<bool>();
@@ -26,7 +44,7 @@ public static class CommandLineParser
         {
             char c = Normalize(line[i]);
 
-            // ---- 1. 引号：整段原样收进当前参数 ----
+            // ---- 1. 引号：整段收进当前参数，引号内的转义单独处理 ----
             if (c == '"' || c == '\'')
             {
                 char quote = c;
@@ -34,24 +52,20 @@ public static class CommandLineParser
                 wasQuoted = true;
                 i++;
 
+                // 引号内使用的转义符（未启用时为 '\0'，即完全不处理）
+                char esc = escaping?.InStringEscapeChar ?? '\0';
+                EscapeSequenceRules? rules = escaping?.Rules;
+
                 while (i < n)
                 {
                     char q = Normalize(line[i]);
 
-                    // 双引号内允许转义；单引号内一律原样
-                    if (quote == '"' && line[i] == '\\' && i + 1 < n)
+                    // ---- 引号内转义：命中的规则替换，未命中的按策略处理 ----
+                    if (esc != '\0' && line[i] == esc && i + 1 < n)
                     {
                         char next = line[i + 1];
-                        buffer.Append(next switch
-                        {
-                            'n' => '\n',
-                            't' => '\t',
-                            'r' => '\r',
-                            '"' => '"',
-                            '\\' => '\\',
-                            _ => '\\',    // 未知转义原样保留反斜杠
-                        });
-
+                        string seq = Resolve(rules, esc, next, inString: true);
+                        buffer.Append(seq);
                         i += 2;
                         continue;
                     }
@@ -95,10 +109,19 @@ public static class CommandLineParser
                 continue;
             }
 
-            // ---- 5. 普通字符：引号外不做转义，\' 一律原样 ----
-            // Windows 路径（D:\demo）与正则（\d+）都依赖反斜杠原样保留，
-            // 转义只在双引号内部生效，见上面的引号分支。
+            // ---- 5. 引号外的转义 ----
+            char outsideEsc = escaping?.OutsideEscapeChar ?? '\0';
+            if (outsideEsc != '\0' && line[i] == outsideEsc && i + 1 < n)
+            {
+                char next = line[i + 1];
+                // 未命中的序列默认原样保留，保证 D:\demo、正则 \d+ 这类输入不被吃掉
+                buffer.Append(Resolve(escaping?.Rules, outsideEsc, next, inString: false));
+                inToken = true;
+                i += 2;
+                continue;
+            }
 
+            // ---- 6. 普通字符：原样收下 ----
             buffer.Append(line[i]);
             inToken = true;
             i++;
@@ -106,6 +129,14 @@ public static class CommandLineParser
 
         if (inToken) Flush(parts, quoted, buffer, ref inToken, ref wasQuoted);
         return parts;
+    }
+
+    /// <summary>把一条转义序列交给规则表解析；规则表为空时按「原样保留」处理。</summary>
+    static string Resolve(EscapeSequenceRules? rules, char escapeChar, char character, bool inString)
+    {
+        var context = new EscapeSequenceContext(escapeChar, character, inString);
+        if (rules is null) return context.Literal;
+        return rules.Resolve(context);
     }
 
     static void Flush(List<string> parts, List<bool> quoted,

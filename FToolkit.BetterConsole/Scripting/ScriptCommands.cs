@@ -2,14 +2,19 @@
 using System.Collections.Generic;
 using System.IO;
 using FToolkit.BetterConsole.Commands;
+using FToolkit.BetterConsole.Highlighting;
 using FToolkit.BetterConsole.Terminal;
 using FToolkit.BetterConsole.Util;
 
 namespace FToolkit.BetterConsole.Scripting;
 
 /// <summary>
-/// 内置脚本命令：<c>run</c>（别名 script / source / .）、<c>echo</c>、<c>rem</c>。
-/// 由 <see cref="BetterConsoleShell{S}"/> 在启动时自动注册，宿主不需要额外配置。
+/// 可选的内置脚本命令：<c>run</c>（别名 script / source / .）、<c>echo</c>、<c>rem</c>。
+/// <para>
+/// <b>默认不会注册</b>：只有 <see cref="BetterConsoleOptions{S}.EnableScriptCommands"/> 为 true 时
+/// <see cref="BetterConsoleShell{S}.Run()"/> 才会注册它们；脚本本身请直接用
+/// <see cref="BetterConsoleShell{S}.Run(string)"/> 执行，不依赖这些命令。
+/// </para>
 /// </summary>
 public static class ScriptCommands
 {
@@ -41,7 +46,7 @@ public static class ScriptCommands
             "原样输出一段文本。",
             ctx =>
             {
-                Console.WriteLine(string.Join(' ', ctx.Args));
+                Console.Out.WriteLine(string.Join(' ', ctx.Args));
                 return true;
             });
 
@@ -74,12 +79,11 @@ public static class ScriptCommands
             return true;
         }
 
-        var runOptions = new ScriptRunOptions
-        {
-            Echo = options.ScriptEcho,
-            StopOnError = options.ScriptStopOnError,
-            ContinueOnExit = options.ScriptContinueOnExit,
-        };
+        // 与手动执行脚本共用同一份选项（含 RunShowPrompt / RunEchoOutput / 转义设置）
+        // 高亮器与交互输入保持一致：没显式指定时按当前配色方案新建一个
+        ScriptRunOptions runOptions = options.CreateScriptRunOptions(
+            runner.Parser, ctx.UserState,
+            options.Highlighter ?? new RuleBasedHighlighter(options.Schema));
 
         ScriptResult result;
 
@@ -94,19 +98,12 @@ public static class ScriptCommands
             result = runner.RunScript(script, ctx.UserState, runOptions);
         }
 
-        // 结果提示交给调用方（可能是嵌套脚本），只在最外层打印一次
-        if (result.Failed > 0 || result.ExitRequested || result.Message is not null)
-        {
-            AnsiColor color = result.Failed > 0 ? AnsiColor.Yellow : AnsiColor.BrightBlack;
-            ctx.WriteLine($"脚本结束：{result}" + (result.Message is null ? string.Empty : $"（{result.Message}）"), color);
-        }
-        else
-        {
-            ctx.WriteLine($"脚本结束：{result}", AnsiColor.BrightBlack);
-        }
+        // 不再打印「脚本结束：…」这类汇总行（cmd 风格）；只有出错时才提示一句
+        if (result.Message is not null)
+            ctx.ErrorLine(result.Message);
 
-        // 脚本里若请求退出，把退出意图传回主循环
-        return !result.ExitRequested;
+        // 脚本里若请求退出，把退出意图传回主循环；有失败时同样视为失败
+        return !result.ExitRequested && result.ExitCode == 0;
     }
 
     static bool LooksLikeFile(string text)

@@ -4,11 +4,11 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-	  <ApplicationVersion>1.0.0.0</ApplicationVersion>
-	  <Version>1.0.0</Version>
-	  <AssemblyVersion>1.0.0.0</AssemblyVersion>
-	  <FileVersion>1.0.0.0</FileVersion>
-	  <ProductVersion>1.0.0.0</ProductVersion>
+	  <ApplicationVersion>2.0.0.0</ApplicationVersion>
+	  <Version>2.0.0</Version>
+	  <AssemblyVersion>2.0.0.0</AssemblyVersion>
+	  <FileVersion>2.0.0.0</FileVersion>
+	  <ProductVersion>2.0.0.0</ProductVersion>
 	  <Company>个人开发者</Company>
 	  <Product>FToolkit-更好的交互式终端</Product>
 	  <ProductName>FToolkit-更好的交互式终端</ProductName>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FToolkit.BetterConsole.Highlighting;
 using FToolkit.BetterConsole.Terminal;
+using FToolkit.BetterConsole.Util;
 
 namespace FToolkit.BetterConsole.Commands;
 
@@ -12,6 +13,19 @@ public sealed class CommandRegistry<S>
     readonly Dictionary<string, CommandInfo<S>> _index = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<CommandInfo<S>> Commands => _commands;
+
+    /// <summary>
+    /// 注册表关联的全局选项（新增）。由 <c>BetterConsoleShell&lt;S&gt;</c> 在启动时挂上，
+    /// 命令里通过 <c>CommandContext.Options</c> 读写的就是它。
+    /// <para>宿主自己驱动注册表时可以手动赋值；为 null 时上下文会给一份独立的默认选项。</para>
+    /// </summary>
+    public BetterConsoleOptions<S>? Options { get; set; }
+
+    /// <summary>
+    /// 注册表默认使用的脚本解析器（新增）。<c>ctx.Run()</c> / <c>ctx.RunFile()</c> 用它切分语句，
+    /// 由 shell 在启动时同步为 <c>BetterConsoleShell.Parser</c>。
+    /// </summary>
+    public IScriptParser Parser { get; set; } = DefaultScriptParser.Instance;
 
     /// <summary>
     /// 把命令名和全部别名同步进配色方案：别名继承主人命令的颜色。
@@ -34,7 +48,7 @@ public sealed class CommandRegistry<S>
             foreach (string alias in command.Aliases)
             {
                 AddIfAbsent(schema, alias, rule.Kind, rule.Color, rule.Bold);
-                schema.Alias(alias, command.Name);      // ★ 让 select 继承 sel 的参数表
+                schema.Alias(alias, command.Name);      // 让别名继承主人命令的参数表
             }
         }
     }
@@ -73,7 +87,7 @@ public sealed class CommandRegistry<S>
         }
 
         var rest = args.Skip(1).ToList();
-        return command.Invoke(new CommandContext<S>(rest, rawLine, userState, this));
+        return command.Invoke(new CommandContext<S>(rest, rawLine, userState, this, Options));
     }
 
     public IEnumerable<string> Suggest(string prefix)

@@ -3,7 +3,9 @@ using FToolkit.BetterConsole.Commands;
 using FToolkit.BetterConsole.Terminal;
 using FToolkit.BetterConsole.Util;
 using ShellResourceKit;
+using System.Diagnostics;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -11,7 +13,12 @@ namespace DIEditorC;
 
 internal sealed class DIEState
 {
-    public string CurrentDirectory = Environment.CurrentDirectory;
+    private string _cd = Environment.CurrentDirectory;
+    public string CurrentDirectory { get => _cd; set 
+        {
+            _cd = Path.GetFullPath(value);
+            Environment.CurrentDirectory = _cd;
+        } }
     public DIEModes CurrentState = DIEModes.Select;
     public DIContent dIContent = new DIContent();
     public StringResourceTable IndirectStringTable = null;
@@ -38,6 +45,7 @@ internal static class DIECommands
         registry.Register(new CommandInfo<DIEState>("import", "import <路径>", "从自定义文件导入配置", Import, "importfrom"));
         registry.Register(new CommandInfo<DIEState>("buildist", "buildist <路径> <语言>", "从指定的dll提取资源引用表", BuildIndirectStringTable));
         registry.Register(new CommandInfo<DIEState>("findis", "findis <操作> <值>", "查找资源引用", FindIndirectString));
+        registry.Register(new CommandInfo<DIEState>("echo", "echo <off|on|all|disabled|其他文本>", "设置脚本回显或输出内容", Echo));
         registry.Register(new CommandInfo<DIEState>("help", "help", "显示帮助", Help, "?"));
         registry.Register(new CommandInfo<DIEState>("exit", "exit", "退出程序", _ => false, "quit", "q"));
     }
@@ -94,7 +102,7 @@ internal static class DIECommands
         }
         else
         {
-            ctx.ErrorLine("选择的目录不存在: " + Ansi.Sgr(AnsiColor.Red) + ctx.Args[0] + Ansi.Reset);
+            ctx.ErrorLine("选择的目录不存在: " + Ansi.Sgr(AnsiColor.Red) + Path.GetFullPath(ctx.Args[0]) + Ansi.Reset);
         }
         return true;
     }
@@ -129,7 +137,7 @@ internal static class DIECommands
 
     static bool Set(CommandContext<DIEState> ctx)
     {
-        if (ctx.Args.Count < 2 || ctx.Args.Count > 4) { ctx.WarnLine("命令语法不正确。\n用法: set <操作> [子操作] <值> [值2]\n可用操作: name, icon, iconindex, infotip, filenames"); return true; }
+        if (ctx.Args.Count < 1 || ctx.Args.Count > 4) { ctx.WarnLine("命令语法不正确。\n用法: set <操作> [子操作] <值> [值2]\n可用操作: name, icon, iconindex, infotip, filenames, advancedsettings(或as)"); return true; }
         if (ctx.UserState.CurrentState != DIEModes.Edit && ctx.UserState.CurrentState != DIEModes.Generate)
         {
             ctx.WarnLine($"当前模式({ctx.UserState.CurrentState.ToString()})不允许设置配置，请先切换到编辑(Edit)模式或生成(Generate)模式");
@@ -234,6 +242,48 @@ internal static class DIECommands
                     default:
                         ctx.WarnLine("命令语法不正确。\n用法: set filenames <操作> <值> [值2]\n可用操作: add, remove, ren");
                         return true;
+                }
+                break;
+            case "advancedsettings":
+            case "as":
+                const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+                var tmpdirn = new String(Enumerable.Range(0, 8).Select(_ => chars[RandomNumberGenerator.GetInt32(chars.Length)]).ToArray()); var tempRoot = Environment.ExpandEnvironmentVariables("%TEMP%");
+                var tmpDir = Path.Combine(tempRoot, $"DIEC{tmpdirn}.tmp");
+                Directory.CreateDirectory(tmpDir);
+                var tmpfile = Path.Combine(tmpDir, "AdvancedSettings.ini");
+                if (!File.Exists(tmpfile)) File.WriteAllText(tmpfile, string.Empty); //创建文件
+                ctx.WriteLine("正在启动记事本...");
+                try
+                {
+                    using (Process notepad = Process.Start(new ProcessStartInfo { FileName = "notepad.exe", Arguments = $"\"{tmpfile}\"", UseShellExecute = false }))
+                    {
+                        notepad.WaitForExit();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ctx.ErrorLine($"无法启动记事本: {ex.Message}");
+                    return true;
+                }
+                try
+                {
+                    var content = File.ReadAllText(tmpfile);
+                    if (string.IsNullOrEmpty(content.Trim()))
+                    {
+                        ctx.WarnLine("未检测到任何内容，已取消设置");
+                        return true;
+                    }
+                    ctx.UserState.dIContent.AdvancedSettings = content;
+                    ctx.WriteLine("已设置高级设置:");
+                    string[] lines = content.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+                    foreach(var line in lines)
+                    {
+                        ctx.WriteLine($"{Ansi.Sgr(AnsiColor.BrightBlack)}> {Ansi.Reset}{line}");
+                    }
+                } catch (IOException ex)
+                {
+                    ctx.ErrorLine($"无法读取临时文件: {ex.Message}");
+                    return true;
                 }
                 break;
             default:
@@ -701,6 +751,36 @@ internal static class DIECommands
                 break;
             default:
                 ctx.WarnLine("命令语法不正确。\n用法: findis <操作> <值>\n可用操作: index, value");
+                return true;
+        }
+        return true;
+    }
+
+    static bool Echo(CommandContext<DIEState> ctx)
+    {
+        if (ctx.Args.Count != 1) 
+        {
+            ctx.WarnLine("命令语法不正确。\n用法：echo <off|on|all|disabled|其他文本>");
+            return true;
+        }
+        switch (ctx.Args[0])
+        {
+            case "off":
+                ctx.Options.RunShowPrompt = false;
+                break;
+            case "disabled":
+                ctx.Options.RunEchoOutput = false;
+                ctx.Options.RunShowPrompt = false;
+                break;
+            case "on":
+                ctx.Options.RunEchoOutput = true;
+                break;
+            case "all":
+                ctx.Options.RunEchoOutput = true;
+                ctx.Options.RunShowPrompt = true;
+                break;
+            default:
+                ctx.WriteLine(ctx.Args[0]);
                 return true;
         }
         return true;
